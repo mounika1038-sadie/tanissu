@@ -239,7 +239,8 @@ def owner_login(request):
 
         try:
             owner = Owners.objects.get(email=email)
-
+            
+            
             if owner.password == password:
                 return Response(
                     {
@@ -669,3 +670,32 @@ def get_owner_full_details(request, email):
     }
 
     return Response(response_data, status=status.HTTP_200_OK)
+
+@api_view(['PATCH'])
+def update_owner_status(request, email):
+    try:
+        owner = Owners.objects.get(email=email)
+    except Owners.DoesNotExist:
+        return Response({"error": "Owner not found"}, status=404)
+
+    new_status = request.data.get("status")
+
+    if not new_status:
+        return Response({"error": "Status required"}, status=400)
+
+    allowed_statuses = ["active", "pending", "suspend"]
+
+    if new_status not in allowed_statuses:
+        return Response({
+            "error": "Invalid status",
+            "allowed": allowed_statuses
+        }, status=400)
+
+    owner.status = new_status
+    owner.save()
+
+    return Response({
+        "message": "Status updated",
+        "email": owner.email,
+        "status": owner.status
+    })

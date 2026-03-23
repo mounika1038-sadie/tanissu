@@ -15,6 +15,7 @@ urlpatterns = [
     path('getbeds/', views.get_tenantsbeds),
     path('owner-admin/', views.owner_admin_list),
     path('owner_data/<path:email>/', views.get_owner_full_details),
+    path('owner-status/<path:email>/', views.update_owner_status),
     
 ]
 if settings.DEBUG:
