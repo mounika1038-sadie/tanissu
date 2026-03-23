@@ -240,21 +240,44 @@ def owner_login(request):
         try:
             owner = Owners.objects.get(email=email)
             
+            if owner.password != password:
+                return Response(
+                    {"error", "Invalid Password"},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
             
-            if owner.password == password:
+            if owner.status == "pending":
+                return Response(
+                    {"error": "Your account is pending approval",
+                     "status" : owner.status,
+                     "message": "Please wait for the admin to approval"
+                     },
+                    status=status.HTTP_401_UNAUTHORIZED
+                )
+            if owner.status == "suspend":
+                return Response(
+                    {
+                        "error" : "Your account is Suspeded",
+                        "status" : owner.status,
+                        "message" : "Please contact admin"
+                    },
+                    status = status.HTTP_403_FORBIDDEN
+                )
+            if owner.status == "active" and owner.password == password:
                 return Response(
                     {
                         "message": "Login Successful",
-                        "owner_id": owner.id,
-                        "email": owner.email,
-                        "name": owner.name
                     },
-                    status=status.HTTP_200_OK
+                    status = status.HTTP_200_OK
                 )
-            else:
-                return Response(
-                    {"error": "Invalid Password"},
-                    status=status.HTTP_400_BAD_REQUEST
+            
+    
+
+            
+
+            return Response(
+                {"error": "Invalid Password"},
+                status=status.HTTP_400_BAD_REQUEST
                 )
 
         except Owners.DoesNotExist:
