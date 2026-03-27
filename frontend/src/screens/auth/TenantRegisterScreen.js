@@ -3,6 +3,7 @@ import { Picker } from "@react-native-picker/picker";
 import * as DocumentPicker from "expo-document-picker";
 import { LinearGradient } from "expo-linear-gradient";
 import { useEffect, useRef, useState } from "react";
+import BASE_URL from "@/src/config/api";
 import {
   Alert,
   Animated,
@@ -135,7 +136,7 @@ export default function TenantRegisterScreen({ navigation }) {
         type: type,
       });
 
-      const response = await fetch("http://192.168.1.21:8000/api/tenent/", {
+      const response = await fetch(`${BASE_URL}/tenent/`, {
         method: "POST",
         body: formData,
       });

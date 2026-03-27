@@ -5,6 +5,7 @@ import * as ImagePicker from "expo-image-picker";
 import * as Location from "expo-location";
 import { useEffect, useRef, useState } from "react";
 import MapView, { Marker, PROVIDER_GOOGLE } from "react-native-maps";
+import BASE_URL from "@/src/config/api";
 // import { BackHandler } from "react-native";
 import {
   BackHandler,
@@ -137,25 +138,26 @@ export default function TenantHomeScreen() {
 // };
 const fetchProperties = async () => {
   try {
-    const response = await fetch("http://192.168.1.37:8000/api/owner_props/");
+    const response = await fetch(`${BASE_URL}/owner_props/`);
     const result = await response.json();
 
     console.log("API RESPONSE:", result);
 
-    const BASE_URL = "http://192.168.1.37:8000/media/";
+    // ✅ FIXED: Using BASE_URL from config and adding media path
+    const MEDIA_BASE_URL = BASE_URL.replace("/api", "/media/");
 
     const formattedData = result.data.map((item) => {
       // ✅ MAIN IMAGE FIX
       let mainImage = item.image
         ? item.image.startsWith("http")
           ? item.image
-          : BASE_URL + item.image
+          : MEDIA_BASE_URL + item.image
         : null;
 
       // ✅ GALLERY FIX (MULTIPLE IMAGES)
       let galleryImages = item.gallery
         ? item.gallery.map((img) =>
-            img.startsWith("http") ? img : BASE_URL + img
+            img.startsWith("http") ? img : MEDIA_BASE_URL + img
           )
         : [];
 
@@ -166,6 +168,7 @@ const fetchProperties = async () => {
 
       return {
         id: String(item.id),
+        ownerId: item.ownerId, // Ensure ownerId is passed
         type: item.type || "Property",
 
         hostelType: item.hostelType || "N/A",
@@ -212,10 +215,11 @@ const fetchProperties = async () => {
     setSelectedProperty(item);
   };
 
-  useEffect(() => {
-    getLocation();
-    fetchProperties();
-  }, []);
+ useEffect(() => {
+  getLocation();
+  fetchProperties();
+  // fetchTenantRequests();
+}, []);
 
   useEffect(() => {
     const backAction = () => {
@@ -921,7 +925,7 @@ function PropertyDetailsScreen({ property, onBack }) {
     Linking.openURL(url);
   };
 
-  const confirmBooking = () => {
+  const confirmBooking = async () => {
     // --- 1. Date Validation ---
     if (!checkIn.trim()) {
       alert("Please enter a Check-in date");
@@ -978,13 +982,27 @@ function PropertyDetailsScreen({ property, onBack }) {
       }
     }
 
-    // --- 3. Success ---
+    // --- 3. GET TENANT DATA ---
+    const tenantId = await AsyncStorage.getItem("tenantId");
+    const tenantName = await AsyncStorage.getItem("tenantName");
+    const tenantEmail = await AsyncStorage.getItem("tenantEmail");
+    const tenantPhone = await AsyncStorage.getItem("tenantPhone");
+    const tenantGender = await AsyncStorage.getItem("tenantGender");
+
+    // --- 4. Success ---
     const bookingData = {
+      ownerId: property.ownerId,
       propertyId: property.id,
       propertyName: property.name,
       propertyType: property.type,
       address: property.address,
       contact: property.contact,
+
+      tenantId: tenantId,
+      tenantName: tenantName,
+      tenantEmail: tenantEmail,
+      tenantPhone: tenantPhone,
+      tenantGender: tenantGender,
 
       checkInDate: checkIn,
       checkOutDate: checkOut,
@@ -1000,27 +1018,28 @@ function PropertyDetailsScreen({ property, onBack }) {
 
     console.log("Booking JSON:", bookingData);
 
-    alert(
-      `Booking Request Sent! 🎉\nWe will contact you shortly regarding ${property.name}.`,
-    );
+    try {
+      const response = await fetch(`${BASE_URL}/send_request_to_owner/`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(bookingData),
+      });
 
-    // FUTURE API CALL (activate when backend ready)
-    /*
-fetch("https://your-api.com/bookings", {
-  method: "POST",
-  headers: {
-    "Content-Type": "application/json",
-  },
-  body: JSON.stringify(bookingData),
-})
-  .then((response) => response.json())
-  .then((data) => {
-    console.log("Booking Success:", data);
-  })
-  .catch((error) => {
-    console.log("Booking Error:", error);
-  });
-*/
+      if (response.status === 201) {
+        alert(
+          `Booking Request Sent! 🎉\nWe will contact you shortly regarding ${property.name}.`,
+        );
+        setBookingVisible(false);
+      } else {
+        const err = await response.json();
+        alert(err.error || "Failed to send booking request");
+      }
+    } catch (error) {
+      console.log("Booking Error:", error);
+      alert("Network Error");
+    }
 
     // Reset all states
     setCheckIn("");

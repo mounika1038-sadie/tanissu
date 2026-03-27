@@ -1,6 +1,8 @@
 import { Feather, Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
-import { useMemo, useState } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useMemo, useState, useEffect} from "react";
+import BASE_URL from "@/src/config/api";
 import {
   Alert,
   Image,
@@ -54,6 +56,37 @@ export default function IssuesScreen() {
   const [issues, setIssues] = useState([]);
   const [isFormVisible, setIsFormVisible] = useState(false);
   const [activeFilter, setActiveFilter] = useState("All");
+  const [loading, setLoading] = useState(false);
+  const [email, setEmail] = useState("");
+  const [tenantId, setTenantId] = useState("");
+
+  useEffect(() => {
+    const getTenantData = async () => {
+      const storedEmail = await AsyncStorage.getItem("tenantEmail");
+      const storedId = await AsyncStorage.getItem("tenantId");
+      if (storedEmail) setEmail(storedEmail);
+      if (storedId) setTenantId(storedId);
+    };
+    getTenantData();
+  }, []);
+
+  const fetchIssues = async () => {
+    if (!email) return;
+    setLoading(true);
+    try {
+      const response = await fetch(`${BASE_URL}/tenant-issues/${email}/`);
+      const data = await response.json();
+      setIssues(data);
+    } catch (error) {
+      console.log("Fetch Issues Error:", error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchIssues();
+  }, [email]);
 
   // Aligned with your specific STATUS colors
   const priorities = [
@@ -65,7 +98,7 @@ export default function IssuesScreen() {
   const stats = useMemo(
     () => ({
       total: issues.length,
-      high: issues.filter((i) => i.priority === "High").length,
+      high: issues.filter((i) => i.severity === "High").length,
       resolved: issues.filter((i) => i.status === "Resolved").length,
     }),
     [issues],
@@ -73,7 +106,7 @@ export default function IssuesScreen() {
 
   const filteredIssues = useMemo(() => {
     if (activeFilter === "All") return issues;
-    return issues.filter((i) => i.priority === activeFilter);
+    return issues.filter((i) => i.severity === activeFilter);
   }, [issues, activeFilter]);
 
   const toggleForm = () => {
@@ -90,56 +123,88 @@ export default function IssuesScreen() {
 
   const pickImage = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      mediaTypes: ['images'],
       allowsEditing: false,
       quality: 0.2,
     });
     if (!result.canceled) setImage(result.assets[0].uri);
   };
 
-  const submitIssue = () => {
-    if (!title.trim() || !description.trim()) {
-      Alert.alert("Missing Details", "Please provide a title and description.");
+  const submitIssue = async () => {
+    if (!title || !description) {
+      Alert.alert("Error", "Please fill in all fields");
       return;
     }
 
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.spring);
-    const dateStr = new Date().toLocaleDateString("en-IN", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-    });
-
-    if (editingId) {
-      setIssues(
-        issues.map((i) =>
-          i.id === editingId
-            ? { ...i, title, description, image, priority }
-            : i,
-        ),
-      );
-      setEditingId(null);
-    } else {
-      setIssues([
-        {
-          id: Date.now(),
-          title,
-          description,
-          image,
-          priority,
-          date: dateStr,
-          status: "Open",
+    try {
+      const response = await fetch(`${BASE_URL}/create-issue/`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
         },
-        ...issues,
-      ]);
-    }
+        body: JSON.stringify({
+          tenant_id: tenantId,
+          email: email,
+          title: title,
+          description: description,
+          severity: priority, // Send severity (which is stored in priority state)
+        }),
+      });
 
-    setTitle("");
-    setDescription("");
-    setImage(null);
-    setPriority("Medium");
-    setIsFormVisible(false);
+      if (response.status === 201) {
+        Alert.alert("Success", "Issue submitted successfully");
+        setTitle("");
+        setDescription("");
+        setPriority("Medium");
+        setIsFormVisible(false);
+        fetchIssues();
+      } else {
+        const err = await response.json();
+        Alert.alert("Error", err.error || "Failed to submit issue");
+      }
+    } catch (error) {
+      console.log("Submit Issue Error:", error);
+      Alert.alert("Error", "Network error");
+    }
   };
+
+  //   LayoutAnimation.configureNext(LayoutAnimation.Presets.spring);
+  //   const dateStr = new Date().toLocaleDateString("en-IN", {
+  //     day: "2-digit",
+  //     month: "short",
+  //     year: "numeric",
+  //   });
+
+  //   if (editingId) {
+  //     setIssues(
+  //       issues.map((i) =>
+  //         i.id === editingId
+  //           ? { ...i, title, description, image, priority }
+  //           : i,
+  //       ),
+  //     );
+  //     setEditingId(null);
+  //   } else {
+  //     setIssues([
+  //       {
+  //         id: Date.now(),
+  //         title,
+  //         description,
+  //         image,
+  //         priority,
+  //         date: dateStr,
+  //         status: "Open",
+  //       },
+  //       ...issues,
+  //     ]);
+  //   }
+
+  //   setTitle("");
+  //   setDescription("");
+  //   setImage(null);
+  //   setPriority("Medium");
+  //   setIsFormVisible(false);
+  // };
 
   const deleteIssue = (id) => {
     Alert.alert("Confirm Deletion", "Remove this issue permanently?", [
@@ -160,7 +225,7 @@ export default function IssuesScreen() {
     setTitle(item.title);
     setDescription(item.description);
     setImage(item.image);
-    setPriority(item.priority);
+    setPriority(item.severity || "Medium"); // Use severity from item
     setEditingId(item.id);
     setIsFormVisible(true);
   };
@@ -346,7 +411,8 @@ export default function IssuesScreen() {
           </View>
         ) : (
           filteredIssues.map((item) => {
-            const pData = priorities.find((p) => p.label === item.priority);
+            // Safely find priority data, default to Medium if not found
+            const pData = priorities.find((p) => p.label === item.severity) || priorities[1];
             return (
               <View key={item.id} style={styles.issueCard}>
                 <View style={styles.issueTopRow}>
@@ -356,7 +422,7 @@ export default function IssuesScreen() {
                       { backgroundColor: pData.color },
                     ]}
                   />
-                  <Text style={styles.issueDate}>{item.date}</Text>
+                  <Text style={styles.issueDate}>{new Date(item.date).toLocaleDateString()}</Text>
                 </View>
 
                 <Text style={styles.issueTitle}>{item.title}</Text>
@@ -379,7 +445,7 @@ export default function IssuesScreen() {
                     ]}
                   >
                     <Text style={[styles.severityText, { color: pData.color }]}>
-                      {item.priority} Severity
+                      {item.severity || "Medium"} Severity
                     </Text>
                   </View>
 

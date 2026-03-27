@@ -1,4 +1,5 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 // import { useRouter } from "expo-router";
 import { useState } from "react";
 import {
@@ -20,6 +21,7 @@ const LIGHT_GRAY = COLORS.CARD;
 
 export default function TenantLoginScreen({ navigation }) {
   const [email, setEmail] = useState("");
+  const [tenantId, setTenantId] = useState(null);
   const [password, setPassword] = useState("");
   const [errors, setErrors] = useState({});
   const [showPassword, setShowPassword] = useState(false);
@@ -60,7 +62,7 @@ export default function TenantLoginScreen({ navigation }) {
     if (!validateForm()) return;
 
     try {
-      const response = await fetch("http://192.168.1.21:8000/tenent/login/", {
+      const response = await fetch("http://192.168.29.207:8000/api/login/", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -76,6 +78,11 @@ export default function TenantLoginScreen({ navigation }) {
 
       if (response.status === 200) {
         alert("Login Successful");
+
+        // ✅ STORE TENANT DATA
+        await AsyncStorage.setItem("tenantId", String(data.tenant_id));
+        await AsyncStorage.setItem("tenantEmail", data.email);
+        await AsyncStorage.setItem("tenantName", data.name);
 
         navigateTo("TenantNavigation");
       } else {

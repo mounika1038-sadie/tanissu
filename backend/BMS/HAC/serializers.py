@@ -9,7 +9,8 @@ from .models import (
     ApartmentFloorUnit,
     CommercialFloor,
     Tenent,
-    TenantBeds
+    TenantBeds,TenantRequest,
+    Issue
 )
 
 # ----------------------------
@@ -213,4 +214,18 @@ class OwnerLoginSerializer(serializers.Serializer):
 class TenantSerializer(serializers.ModelSerializer):
     class Meta:
         model = TenantBeds
+        fields = '__all__'
+
+
+class TenantRequestSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = TenantRequest
+        fields = '__all__'
+
+class IssueSerializer(serializers.ModelSerializer):
+    tenant_name = serializers.CharField(source='tenant.name', read_only=True)
+    tenant_phone = serializers.CharField(source='tenant.phone', read_only=True)
+
+    class Meta:
+        model = Issue
         fields = '__all__'

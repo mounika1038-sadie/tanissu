@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useState } from "react";
+import BASE_URL from "@/src/config/api";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -57,7 +58,7 @@ export default function OwnerLoginScreen({ navigation }) {
 
     try {
 
-      const response = await fetch("http://192.168.1.21:8000/api/verify/", {
+      const response = await fetch(`${BASE_URL}/verify/`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

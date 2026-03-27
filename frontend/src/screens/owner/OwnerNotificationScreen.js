@@ -253,6 +253,7 @@
 // export default OwnerNotificationScreen;
 
 import React, { useEffect, useState, useContext } from "react";
+import BASE_URL from "@/src/config/api";
 import {
   View,
   Text,
@@ -291,7 +292,7 @@ const OwnerNotificationScreen = ({ route }) => {
     setLoading(true);
     try {
       const res = await fetch(
-        `http://192.168.1.15:8000/api/tenantdetails/${encodeURIComponent(email)}/`
+        `${BASE_URL}/tenantdetails/${encodeURIComponent(email)}/`
       );
 
       const data = await res.json();
@@ -311,7 +312,7 @@ const OwnerNotificationScreen = ({ route }) => {
 
   const handleAction = async (action, id) => {
     try {
-      await fetch("http://192.168.1.15:8000/api/update_status/", {
+      await fetch(`${BASE_URL}/update_status/`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

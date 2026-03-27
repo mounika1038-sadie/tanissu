@@ -1,4 +1,5 @@
 import React, { useContext, useEffect } from "react";
+
 import {
   View,
   Text,
@@ -9,6 +10,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { BookingContext } from "@/src/context/BookingContext";
+import BASE_URL from "@/src/config/api";
 
 const TenantNotificationScreen = () => {
   const { requests, setRequests } = useContext(BookingContext);

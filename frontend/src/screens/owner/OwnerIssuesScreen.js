@@ -1,5 +1,8 @@
 import COLORS from "@/src/theme/colors";
 import { useEffect, useRef, useState } from "react";
+
+import BASE_URL from "@/src/config/api";
+
 import {
     Animated,
     Dimensions,
@@ -31,48 +34,11 @@ const STATUS_COLORS = {
 
 /* ---------- SAMPLE DATA ---------- */
 
-const initialIssues = [
-  {
-    id: "1",
-    title: "Water leakage in bathroom",
-    tenant: "Rahul Sharma",
-    tenantPhone: "9876543210",
-    supervisor: "Ramesh Kumar",
-    supervisorPhone: "9123456780",
-    flat: "Flat 302",
-    priority: "High",
-    status: "Pending",
-    date: "Feb 25, 2026",
-    description: "Water leaking from ceiling near shower area.",
-    images: [
-      "https://images.unsplash.com/photo-1584622650111-993a426fbf0a?q=80&w=1000&auto=format&fit=crop",
-      "https://images.unsplash.com/photo-1504148455328-497c5efae156?q=80&w=1000&auto=format&fit=crop",
-      "https://images.unsplash.com/photo-1585338665814-2ec3b342416b?q=80&w=1000&auto=format&fit=crop",
-    ],
-    ownerComment: "",
-  },
-  {
-    id: "2",
-    title: "AC not working in bedroom",
-    tenant: "Sneha Patel",
-    tenantPhone: "9988776655",
-    supervisor: "Ramesh Kumar",
-    supervisorPhone: "9123456780",
-    flat: "Flat 105",
-    priority: "Medium",
-    status: "In Progress",
-    date: "Feb 26, 2026",
-    description: "Bedroom AC is not cooling properly and makes loud noise.",
-    images: [
-      "https://images.unsplash.com/photo-1495556650867-99590cea3657?q=80&w=1000&auto=format&fit=crop",
-    ],
-    ownerComment: "",
-  },
-];
+const initialIssues = [];
 
 export default function OwnerIssues() {
   const [search, setSearch] = useState("");
-  const [issues, setIssues] = useState(initialIssues);
+  const [issues, setIssues] = useState([]);
   const [selectedIssue, setSelectedIssue] = useState(null);
   const [modalVisible, setModalVisible] = useState(false);
   const [ownerComment, setOwnerComment] = useState("");
@@ -80,17 +46,29 @@ export default function OwnerIssues() {
   const [viewerVisible, setViewerVisible] = useState(false);
   const [selectedImage, setSelectedImage] = useState(null);
 
+  const fetchOwnerIssues = async () => {
+    try {
+      const response = await fetch(`${BASE_URL}/owner-issues/`);
+      const data = await response.json();
+      setIssues(data);
+    } catch (error) {
+      console.log("Owner Fetch Error:", error);
+    }
+  };
+
+  useEffect(() => {
+    fetchOwnerIssues();
+  }, []);
+
   /* ---------- ZOOM & PAN LOGIC ---------- */
   const baseScale = useRef(new Animated.Value(1)).current;
   const pinchScale = useRef(new Animated.Value(1)).current;
   const scale = Animated.multiply(baseScale, pinchScale);
   const lastScale = useRef(1);
 
-  // Gesture refs for simultaneity
   const pinchRef = useRef(null);
   const panRef = useRef(null);
 
-  // Real-time scale tracking
   const currentScale = useRef(1);
   useEffect(() => {
     const id = scale.addListener(({ value }) => {
@@ -99,7 +77,6 @@ export default function OwnerIssues() {
     return () => scale.removeListener(id);
   }, [scale]);
 
-  // Pan values re-enabled for bounded "move inside" feature
   const translateX = useRef(new Animated.Value(0)).current;
   const translateY = useRef(new Animated.Value(0)).current;
   const lastOffset = useRef({ x: 0, y: 0 });
@@ -119,7 +96,6 @@ export default function OwnerIssues() {
       baseScale.setValue(nextScale);
       pinchScale.setValue(1);
 
-      // Final clamping for translation based on new scale
       const { width, height } = Dimensions.get("window");
       const maxTranslateX = (width * (nextScale - 1)) / 2;
       const maxTranslateY = (height * 0.8 * (nextScale - 1)) / 2;
@@ -156,19 +132,13 @@ export default function OwnerIssues() {
   const onPanEvent = (event) => {
     const { translationX, translationY } = event.nativeEvent;
     const { width, height } = Dimensions.get("window");
-
-    // Use currentScale.current for real-time boundaries
     const s = currentScale.current;
-
-    // Calculate max translation allowed
-    // The image can only move if zoomed (s > 1)
     const maxTranslateX = (width * (s - 1)) / 2;
     const maxTranslateY = (height * 0.8 * (s - 1)) / 2;
 
     let nextX = lastOffset.current.x + translationX;
     let nextY = lastOffset.current.y + translationY;
 
-    // Strict clamping
     if (nextX > maxTranslateX) nextX = maxTranslateX;
     if (nextX < -maxTranslateX) nextX = -maxTranslateX;
     if (nextY > maxTranslateY) nextY = maxTranslateY;
@@ -205,7 +175,6 @@ export default function OwnerIssues() {
 
   const closeViewer = () => {
     setViewerVisible(false);
-    // Reset zoom & pan state
     lastScale.current = 1;
     baseScale.setValue(1);
     pinchScale.setValue(1);
@@ -218,32 +187,67 @@ export default function OwnerIssues() {
 
   const openDetails = (item) => {
     setSelectedIssue(item);
-    setOwnerComment(item.ownerComment || "");
+    setOwnerComment(item.owner_comment || "");
     setModalVisible(true);
   };
 
-  const updateStatus = (status) => {
-    setIssues((prev) =>
-      prev.map((item) =>
-        item.id === selectedIssue.id ? { ...item, status } : item,
-      ),
-    );
-    setSelectedIssue({ ...selectedIssue, status });
+  const updateStatus = async (status) => {
+    if (!selectedIssue) return;
+    try {
+      const response = await fetch(
+        `${BASE_URL}/update-issue-status/${selectedIssue.id}/`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ status }),
+        },
+      );
+
+      if (response.ok) {
+        setIssues((prev) =>
+          prev.map((item) =>
+            item.id === selectedIssue.id ? { ...item, status } : item,
+          ),
+        );
+        setSelectedIssue({ ...selectedIssue, status });
+      }
+    } catch (error) {
+      console.log("Update Status Error:", error);
+    }
   };
 
-  const handleUpdate = () => {
-    setIssues((prev) =>
-      prev.map((item) =>
-        item.id === selectedIssue.id ? { ...item, ownerComment } : item,
-      ),
-    );
-    setModalVisible(false);
+  const handleUpdate = async () => {
+    try {
+      const response = await fetch(
+        `${BASE_URL}/update-issue-comment/${selectedIssue.id}/`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ owner_comment: ownerComment }),
+        },
+      );
+
+      if (response.ok) {
+        setIssues((prev) =>
+          prev.map((item) =>
+            item.id === selectedIssue.id ? { ...item, owner_comment: ownerComment } : item,
+          ),
+        );
+        setModalVisible(false);
+      }
+    } catch (error) {
+      console.log("Update Comment Error:", error);
+    }
   };
 
   /* ---------- FILTER LOGIC ---------- */
 
   const filteredIssues = issues.filter((item) => {
-    const matchesSearch = item.title
+    const matchesSearch = (item.title || "")
       .toLowerCase()
       .includes(search.toLowerCase());
 
@@ -257,14 +261,11 @@ export default function OwnerIssues() {
     <SafeAreaView style={styles.container}>
       <Text style={styles.pageTitle}>Issues & Complaints</Text>
 
-      {/* SUMMARY FILTER */}
       <View style={styles.summaryRow}>
-        {["All", "Pending", "In Progress"].map((status) => {
+        {["All", "Pending", "In Progress", "Completed"].map((status) => {
           const isActive = activeFilter === status;
-
           const color =
             status === "All" ? COLORS.PRIMARY : STATUS_COLORS[status];
-
           const count =
             status === "All"
               ? issues.length
@@ -287,7 +288,7 @@ export default function OwnerIssues() {
         })}
       </View>
 
-      <Text style={styles.sectionHeader}>Tenant Issues</Text>
+      <Text style={styles.sectionHeader}>Issues List</Text>
 
       <TextInput
         placeholder="Search issues..."
@@ -298,69 +299,43 @@ export default function OwnerIssues() {
 
       <FlatList
         data={filteredIssues}
-        keyExtractor={(item) => item.id}
+        keyExtractor={(item) => String(item.id)}
         renderItem={({ item }) => (
           <TouchableOpacity onPress={() => openDetails(item)}>
             <View style={styles.card}>
               <Text style={styles.title}>{item.title}</Text>
               <Text style={styles.sub}>
-                {item.tenant} • {item.flat}
+                {item.tenant_name} • {item.tenant_email}
               </Text>
 
               <View style={styles.rowBetween}>
                 <StatusBadge status={item.status} />
-                <Text style={styles.date}>{item.date}</Text>
+                <Text style={styles.date}>
+                  {new Date(item.date).toLocaleDateString()}
+                </Text>
               </View>
             </View>
           </TouchableOpacity>
         )}
       />
 
-      {/* MODAL */}
       <Modal visible={modalVisible} animationType="slide">
         {selectedIssue && (
           <ScrollView style={styles.modal}>
             <Text style={styles.modalTitle}>{selectedIssue.title}</Text>
 
             <View style={styles.detailCard}>
-              <Detail label="Tenant" value={selectedIssue.tenant} />
-              <Detail label="Flat" value={selectedIssue.flat} />
-              <Detail label="Phone" value={selectedIssue.tenantPhone} />
-              <Detail label="Supervisor" value={selectedIssue.supervisor} />
-              <Detail
-                label="Supervisor Phone"
-                value={selectedIssue.supervisorPhone}
-              />
-              <View style={styles.divider} />
-              <Detail label="Date" value={selectedIssue.date} />
-              <Detail label="Priority" value={selectedIssue.priority} />
+              <Detail label="Tenant" value={selectedIssue.tenant_name} />
+              <Detail label="Email" value={selectedIssue.tenant_email} />
+              <Detail label="Phone" value={selectedIssue.tenant_phone} />
+              <Detail label="Date" value={new Date(selectedIssue.date).toLocaleString()} />
+              <Detail label="Severity" value={selectedIssue.severity} />
+              <Detail label="Status" value={selectedIssue.status} />
             </View>
 
             <View style={styles.descCard}>
               <Text style={styles.descTitle}>Description</Text>
               <Text style={styles.descText}>{selectedIssue.description}</Text>
-
-              {selectedIssue.images &&
-                selectedIssue.images.filter((img) => img).length > 0 && (
-                  <View style={styles.imageGrid}>
-                    {selectedIssue.images
-                      .filter((img) => img)
-                      .map((img, idx) => (
-                        <TouchableOpacity
-                          key={idx}
-                          onPress={() => {
-                            setSelectedImage(img);
-                            setViewerVisible(true);
-                          }}
-                        >
-                          <Image
-                            source={{ uri: img }}
-                            style={styles.thumbnail}
-                          />
-                        </TouchableOpacity>
-                      ))}
-                  </View>
-                )}
             </View>
 
             <View style={styles.detailCard}>
@@ -408,9 +383,14 @@ export default function OwnerIssues() {
               />
             </View>
 
-            <TouchableOpacity style={styles.closeBtn} onPress={handleUpdate}>
-              <Text style={styles.updateBtnText}>Update</Text>
-            </TouchableOpacity>
+            <View style={{ flexDirection: 'row', gap: 10, marginBottom: 40 }}>
+              <TouchableOpacity style={[styles.closeBtn, { flex: 1, backgroundColor: '#666' }]} onPress={() => setModalVisible(false)}>
+                <Text style={styles.updateBtnText}>Close</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.closeBtn, { flex: 1 }]} onPress={handleUpdate}>
+                <Text style={styles.updateBtnText}>Save Comment</Text>
+              </TouchableOpacity>
+            </View>
           </ScrollView>
         )}
       </Modal>

@@ -249,3 +249,73 @@ class TenantBeds(models.Model):
 
     def __str__(self):
         return self.name
+
+class TenantRequest(models.Model):
+    STATUS_CHOICES = [
+        ('pending', 'Pending'),
+        ('accepted', 'Accepted'),
+        ('rejected', 'Rejected'),
+    ]
+    tenant = models.ForeignKey(
+    Tenent,
+    on_delete=models.CASCADE,
+    related_name="tenant_requests"
+)
+
+    tenantdetails = models.ForeignKey(
+    Tenent,
+    on_delete=models.CASCADE,
+    related_name="tenant_details_requests"
+)
+
+
+class Issue(models.Model):
+
+    SEVERITY_CHOICES = [
+        ('Low', 'Low'),
+        ('Medium', 'Medium'),
+        ('High', 'High'),
+    ]
+
+    STATUS_CHOICES = [
+        ('Pending', 'Pending'),
+        ('In Progress', 'In Progress'),
+        ('Completed', 'Completed'),
+    ]
+
+    # 🔗 RELATIONS
+    tenant = models.ForeignKey(Tenent, on_delete=models.CASCADE)
+    owner = models.ForeignKey(Owners, on_delete=models.CASCADE)
+
+    # 🧾 ISSUE DETAILS (FROM YOUR FORM)
+    title = models.CharField(max_length=255)  # SUBJECT
+    description = models.TextField()
+
+    severity = models.CharField(   # ✅ THIS MATCHES YOUR UI
+        max_length=10,
+        choices=SEVERITY_CHOICES,
+        default='Medium'
+    )
+
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default='Pending'
+    )
+
+    # 📷 IMAGE (Attach File)
+    image = models.ImageField(
+        upload_to='issue_images/',
+        null=True,
+        blank=True
+    )
+
+    # 💬 OWNER RESPONSE
+    owner_comment = models.TextField(null=True, blank=True)
+
+    # 📅 TIMESTAMP
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.title} - {self.severity}"
+    

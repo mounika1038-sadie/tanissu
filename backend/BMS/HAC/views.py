@@ -4,6 +4,8 @@ from rest_framework import status
 from django.db import transaction
 from django.core.files.storage import default_storage
 from django.conf import settings
+from rest_framework.decorators import parser_classes
+from rest_framework.parsers import MultiPartParser, FormParser
 import json
 
 from .models import (
@@ -16,7 +18,8 @@ from .models import (
     BankDetails,
     CommercialFloor,
     Tenent,
-    TenantBeds
+    TenantBeds,TenantRequest,
+    Issue
 )
 
 from .serializers import (
@@ -28,7 +31,10 @@ from .serializers import (
     TenentSerializer,
     TenantLoginSerializer,
     OwnerLoginSerializer,
-    TenantSerializer
+    TenantSerializer,
+    TenantRequestSerializer,
+    IssueSerializer
+
 )
 
 
@@ -228,67 +234,46 @@ def tenant_login(request):
 
     return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
-
 @api_view(['POST'])
 def owner_login(request):
     serializer = OwnerLoginSerializer(data=request.data)
 
-    if serializer.is_valid():
-        email = serializer.validated_data['email']
-        password = serializer.validated_data['password']
+    if not serializer.is_valid():
+        return Response(serializer.errors, status=400)
 
-        try:
-            owner = Owners.objects.get(email=email)
-            
-            if owner.password != password:
-                return Response(
-                    {"error", "Invalid Password"},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
-            
-            if owner.status == "pending":
-                return Response(
-                    {"error": "Your account is pending approval",
-                     "status" : owner.status,
-                     "message": "Please wait for the admin to approval"
-                     },
-                    status=status.HTTP_401_UNAUTHORIZED
-                )
-            if owner.status == "suspend":
-                return Response(
-                    {
-                        "error" : "Your account is Suspeded",
-                        "status" : owner.status,
-                        "message" : "Please contact admin"
-                    },
-                    status = status.HTTP_403_FORBIDDEN
-                )
-            if owner.status == "active" and owner.password == password:
-                return Response(
-                    {
-                        "message": "Login Successful",
-                    },
-                    status = status.HTTP_200_OK
-                )
-            
+    email = serializer.validated_data['email']
+    password = serializer.validated_data['password']
+
+    try:
+        owner = Owners.objects.get(email=email)
+    except Owners.DoesNotExist:
+        return Response({"error": "Owner not found"}, status=404)
+
+    # 🔐 Password check
+    if owner.password != password:
+        return Response({"error": "Invalid Password"}, status=400)
+
+    # 🚫 Suspended
+    if owner.status == "suspend":
+        return Response({
+            "error": "Your account is suspended",
+            "status": owner.status
+        }, status=403)
+
+    # ⏳ Pending
+    if owner.status == "pending":
+        return Response({
+            "message": "Login Successful",
+            "status": owner.status
+        }, status=200)
+
+    # ✅ Active
+    if owner.status == "active":
+        return Response({
+            "message": "Login Successful",
+            "status": owner.status
+        }, status=200)
     
-
-            
-
-            return Response(
-                {"error": "Invalid Password"},
-                status=status.HTTP_400_BAD_REQUEST
-                )
-
-        except Owners.DoesNotExist:
-            return Response(
-                {"error": "Owner not found"},
-                status=status.HTTP_404_NOT_FOUND
-            )
-
-    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-
 @api_view(['GET'])
 def get_hostel_step3(request, email):
     try:
@@ -722,3 +707,280 @@ def update_owner_status(request, email):
         "email": owner.email,
         "status": owner.status
     })
+
+
+
+@api_view(['POST'])
+def update_status(request):
+    request_id = request.data.get("id")
+    status_value = request.data.get("status")
+
+    try:
+        req = TenantRequest.objects.get(id=request_id)
+        req.status = status_value
+        req.save()
+        return Response({"message": "Status updated"})
+    except TenantRequest.DoesNotExist:
+        return Response({"error": "Request not found"}, status=404)
+
+@api_view(['GET'])
+def tenantdetails(request, email):
+    tenants = Tenent.objects.filter(email=email)
+
+    data = []
+    for t in tenants:
+        data.append({
+            "id": t.id,
+            "name": t.name,
+            "phone": t.phone,
+            "email": t.email,
+            "gender": t.gender,
+            "status": getattr(t, "status", "pending")
+        })
+
+    return Response(data)
+
+
+@api_view(['POST'])
+def send_join_request(request):
+    tenant_email = request.data.get("tenant_email")
+    owner_email = request.data.get("owner_email")
+    property_name = request.data.get("property_name")
+
+    try:
+        tenant = Tenent.objects.get(email=tenant_email)
+        owner = Owners.objects.get(email=owner_email)
+    except:
+        return Response({"error": "User not found"}, status=400)
+
+    TenantRequest.objects.create(
+        tenant=tenant,
+        owner=owner,
+        property_name=property_name,
+        status="pending"
+    )
+
+    return Response({"message": "Request sent successfully"})
+
+
+
+
+@api_view(['GET'])
+def owner_requests(request, email):
+    owner = Owners.objects.get(email=email)
+
+    requests = TenantRequest.objects.filter(owner=owner).order_by('-created_at')
+
+    data = []
+    for r in requests:
+        data.append({
+            "id": r.id,
+            "name": r.tenant.name,
+            "email": r.tenant.email,
+            "phone": r.tenant.phone,
+            "status": r.status,
+            "propertyName": r.property_name
+        })
+
+    return Response(data)
+
+
+@api_view(['GET'])
+def tenant_notifications(request, email):
+    tenant = Tenent.objects.get(email=email)
+
+    requests = TenantRequest.objects.filter(tenant=tenant).order_by('-created_at')
+
+    data = []
+    for r in requests:
+        data.append({
+            "id": r.id,
+            "propertyName": r.property_name,
+            "status": r.status
+        })
+
+    return Response(data)
+
+# @api_view(['POST'])
+# @parser_classes([MultiPartParser, FormParser])
+# def create_issue(request):
+#     email = request.data.get("email")   # 👈 get email from frontend
+
+#     try:
+#         tenant = Tenent.objects.get(email=email)
+#     except Tenent.DoesNotExist:
+#         return Response({"error": "Tenant not found"}, status=400)
+
+#     # OPTIONAL: assign owner automatically
+#     owner = Owners.objects.first()
+
+#     data = request.data.copy()
+#     data["tenant"] = tenant.id
+#     data["owner"] = owner.id
+
+#     serializer = IssueSerializer(data=data)
+
+#     if serializer.is_valid():
+#         serializer.save()
+#         return Response({
+#             "message": "Issue created successfully",
+#             "data": serializer.data
+#         }, status=201)
+
+#     return Response(serializer.errors, status=400)
+@api_view(['POST'])
+def create_issue(request):
+    data = request.data
+    try:
+        tenant_id = data.get("tenant_id")
+        email = data.get("email")
+
+        tenant = None
+        if tenant_id: 
+            tenant = Tenent.objects.get(id=tenant_id)
+        elif email:
+            tenant = Tenent.objects.get(email=email)
+        
+        if not tenant:
+            return Response({"error": "Tenant not found"}, status=404)
+
+        # Default to first owner for now
+        owner = Owners.objects.first()
+
+        issue = Issue.objects.create(
+            tenant=tenant,
+            owner=owner,
+            title=data.get("title"),
+            description=data.get("description"),
+            severity=data.get("severity", "Medium"), # Expect 'severity' from frontend
+            status="Open"
+        )
+
+        return Response({"message": "Issue created successfully"}, status=201)
+
+    except Tenent.DoesNotExist:
+        return Response({"error": "Tenant not found"}, status=404)
+    except Exception as e:
+        print("Create Issue Error:", e)
+        return Response({"error": str(e)}, status=400)
+@api_view(['GET'])
+def tenant_issues(request, email):
+    try:
+        tenant = Tenent.objects.get(email=email)
+    except Tenent.DoesNotExist:
+        return Response({"error": "Tenant not found"}, status=400)
+
+    issues = Issue.objects.filter(tenant=tenant).order_by('-created_at')
+    serializer = IssueSerializer(issues, many=True)
+    return Response(serializer.data)
+
+@api_view(['GET'])
+def owner_issues(request):
+    issues = Issue.objects.all().order_by('-created_at')
+
+    data = []
+    for i in issues:
+        data.append({
+            "id": i.id,
+            "title": i.title,
+            "description": i.description,
+            "severity": i.severity, # ✅ FIXED: Issue model has 'severity', not 'priority'
+            "status": i.status,
+            "tenant_name": i.tenant.name if i.tenant else "Unknown",
+            "tenant_email": i.tenant.email if i.tenant else "N/A",
+            "tenant_phone": i.tenant.phone if i.tenant else "N/A",
+            "owner_comment": i.owner_comment,
+            "date": i.created_at
+        })
+
+    return Response(data)
+
+@api_view(['PATCH'])
+def update_issue_status(request, issue_id):
+    try:
+        issue = Issue.objects.get(id=issue_id)
+    except Issue.DoesNotExist:
+        return Response({"error": "Issue not found"}, status=404)
+
+    status_value = request.data.get("status")
+
+    if status_value not in ["Pending", "In Progress", "Completed"]:
+        return Response({"error": "Invalid status"}, status=400)
+
+    issue.status = status_value
+    issue.save()
+
+    return Response({"message": "Status updated"})
+
+
+@api_view(['PATCH'])
+def update_issue_comment(request, issue_id):
+    try:
+        issue = Issue.objects.get(id=issue_id)
+    except Issue.DoesNotExist:
+        return Response({"error": "Issue not found"}, status=404)
+
+    comment = request.data.get("owner_comment")
+
+    issue.owner_comment = comment
+    issue.save()
+
+    return Response({"message": "Comment updated"})
+
+
+# @api_view(['POST'])
+# def create_issue(request):
+#     serializer = IssueSerializer(data=request.data)
+
+#     if serializer.is_valid():
+#         serializer.save()
+#         return Response({
+#             "message": "Issue submitted successfully",
+#             "data": serializer.data
+#         }, status=status.HTTP_201_CREATED)
+
+#     return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+# @api_view(['GET'])
+# def tenant_issues(request, email):
+#     issues = Issue.objects.filter(tenant_email=email)
+
+#     serializer = IssueSerializer(issues, many=True)
+
+#     return Response({
+#         "total_issues": issues.count(),
+#         "high_severity": issues.filter(severity='high').count(),
+#         "resolved": issues.filter(status='resolved').count(),
+#         "issues": serializer.data
+#     })
+
+
+# @api_view(['PATCH'])
+# def update_issue_status(request, id):
+#     try:
+#         issue = Issue.objects.get(id=id)
+#     except Issue.DoesNotExist:
+#         return Response({"error": "Issue not found"}, status=404)
+
+#     new_status = request.data.get("status")
+
+#     if new_status not in ['in_progress', 'resolved', 'rejected']:
+#         return Response({"error": "Invalid status"}, status=400)
+
+#     issue.status = new_status
+#     issue.save()
+
+#     return Response({
+#         "message": "Status updated",
+#         "status": issue.status
+#     })
+
+
+
+# @api_view(['GET'])
+# def owner_issues(request, email):
+#     issues = Issue.objects.filter(owner_email=email)
+
+#     serializer = IssueSerializer(issues, many=True)
+#     return Response(serializer.data)
+
